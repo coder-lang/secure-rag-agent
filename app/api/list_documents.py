@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 
 from app.authentication.current_user import (
     AuthenticatedUser,
@@ -13,10 +14,10 @@ async def list_documents(
     request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    service = request.app.state.document_listing_service
+    service = request.app.state.runtime_services
 
-    documents = service.list_authorized(
-        user_id=user.entra_object_id,
+    documents = await run_in_threadpool(
+        service.list_authorized, user.entra_object_id
     )
 
     return {

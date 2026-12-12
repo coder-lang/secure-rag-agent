@@ -18,6 +18,9 @@ class DatabaseInitializer:
 
     def initialize(self) -> None:
 
+        if engine is None:
+            raise RuntimeError("DATABASE_URL must be configured")
+
         if not self.schema_path.exists():
             raise FileNotFoundError(
                 f"Schema file not found: {self.schema_path}"

@@ -32,7 +32,6 @@ from app.memory.query_rewriter import QueryRewriter
 from app.memory.memory_service import MemoryService
 
 # Guardrails
-from app.guardrails.nemo_client import NemoClient
 from app.guardrails.pii_guardrail import PIIGuardrail
 from app.guardrails.prompt_injection_guardrail import (
     PromptInjectionGuardrail,
@@ -151,9 +150,12 @@ class ServiceContainer:
         # 4. NVIDIA NeMo Guardrails
         # --------------------------------------
 
-        self.nemo_client = NemoClient(
-            config_path="nemo_config"
-        )
+        if settings.ENABLE_NEMO_GUARDRAILS:
+            from app.guardrails.nemo_client import NemoClient
+
+            self.nemo_client = NemoClient(config_path="nemo_config")
+        else:
+            self.nemo_client = _BuiltinRails()
 
         self.pii_guardrail = PIIGuardrail()
 
@@ -318,3 +320,13 @@ class ServiceContainer:
         """Close a request's PostgreSQL session."""
 
         db.close()
+
+
+class _BuiltinRails:
+    """No external model call; Python input/output checks still run first."""
+
+    async def check_input(self, text: str) -> dict:
+        return {"allowed": bool(text and text.strip()), "content": text}
+
+    async def check_output(self, text: str) -> dict:
+        return {"allowed": bool(text and text.strip()), "content": text}

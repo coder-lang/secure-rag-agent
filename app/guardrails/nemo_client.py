@@ -1,12 +1,5 @@
 from pathlib import Path
 
-from nemoguardrails import Guardrails, RailsConfig
-from nemoguardrails.rails.llm.options import (
-    RailStatus,
-    RailType,
-)
-
-
 class NemoClient:
     """Runs configured NVIDIA NeMo Guardrails checks."""
 
@@ -19,9 +12,22 @@ class NemoClient:
                 f"NeMo configuration not found: {config_path}"
             )
 
+        try:
+            from nemoguardrails import Guardrails, RailsConfig
+            from nemoguardrails.rails.llm.options import (
+                RailStatus,
+                RailType,
+            )
+        except ImportError as exc:
+            raise RuntimeError(
+                "Install requirements-extras.txt to enable NeMo Guardrails"
+            ) from exc
+
         config = RailsConfig.from_path(str(path))
 
         self.rails = Guardrails(config)
+        self.rail_status = RailStatus
+        self.rail_type = RailType
 
     async def check_input(self, text: str) -> dict:
         """Check a user message against configured input rails."""
@@ -40,7 +46,7 @@ class NemoClient:
                     "content": text,
                 }
             ],
-            rail_types=[RailType.INPUT],
+            rail_types=[self.rail_type.INPUT],
         )
 
         return self._format_result(result)
@@ -62,16 +68,15 @@ class NemoClient:
                     "content": text,
                 }
             ],
-            rail_types=[RailType.OUTPUT],
+            rail_types=[self.rail_type.OUTPUT],
         )
 
         return self._format_result(result)
 
-    @staticmethod
-    def _format_result(result) -> dict:
+    def _format_result(self, result) -> dict:
         """Normalize NeMo's decision."""
 
-        blocked = result.status == RailStatus.BLOCKED
+        blocked = result.status == self.rail_status.BLOCKED
 
         return {
             "allowed": not blocked,

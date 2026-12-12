@@ -40,15 +40,18 @@ class OpenTelemetryConfig:
         )
 
         if endpoint:
+            endpoint = endpoint.rstrip("/")
+            if not endpoint.endswith("/v1/traces"):
+                endpoint += "/v1/traces"
             exporter = OTLPSpanExporter(
-                endpoint=endpoint.rstrip("/") + "/v1/traces"
+                endpoint=endpoint
             )
-        else:
+            provider.add_span_processor(
+                BatchSpanProcessor(exporter)
+            )
+        elif os.getenv("OTEL_TRACES_CONSOLE", "false").lower() == "true":
             exporter = ConsoleSpanExporter()
-
-        provider.add_span_processor(
-            BatchSpanProcessor(exporter)
-        )
+            provider.add_span_processor(BatchSpanProcessor(exporter))
 
         trace.set_tracer_provider(provider)
 

@@ -1,9 +1,9 @@
-import fitz
+import pymupdf as fitz
 
 
 class PDFExtractor:
 
-    def open_pdf(self, pdf_bytes: bytes):
+    def open_pdf(self, pdf_bytes: bytes, max_pages: int = 2000):
 
         if not pdf_bytes.startswith(b"%PDF-"):
             raise ValueError("Invalid PDF signature")
@@ -23,6 +23,10 @@ class PDFExtractor:
             if document.page_count == 0:
                 document.close()
                 raise ValueError("PDF contains no pages")
+
+            if document.page_count > max_pages:
+                document.close()
+                raise ValueError("PDF exceeds the page-count limit")
 
             return document
 

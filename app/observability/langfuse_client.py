@@ -1,4 +1,4 @@
-import os
+from app.config import settings
 
 from langfuse import Langfuse
 
@@ -8,22 +8,15 @@ class LangfuseClient:
 
     def __init__(self):
 
-        public_key = os.getenv(
-            "LANGFUSE_PUBLIC_KEY"
-        )
+        public_key = settings.LANGFUSE_PUBLIC_KEY
+        secret_key = settings.LANGFUSE_SECRET_KEY
+        host = settings.LANGFUSE_HOST
 
-        secret_key = os.getenv(
-            "LANGFUSE_SECRET_KEY"
-        )
-
-        host = os.getenv(
-            "LANGFUSE_HOST"
-        )
-
+        if not public_key and not secret_key:
+            self.client = None
+            return
         if not public_key or not secret_key:
-            raise ValueError(
-                "Langfuse credentials are required"
-            )
+            raise ValueError("Both Langfuse credentials are required")
 
         self.client = Langfuse(
             public_key=public_key,
@@ -36,4 +29,5 @@ class LangfuseClient:
 
     def flush(self) -> None:
         """Flush buffered telemetry events."""
-        self.client.flush()
+        if self.client is not None:
+            self.client.flush()

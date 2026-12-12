@@ -1,15 +1,15 @@
-import os
 from functools import lru_cache
 
 from app.authentication.token_validator import TokenValidator
+from app.config import settings
 
 
 class EntraAuth:
     """Configures Microsoft Entra authentication."""
 
     def __init__(self):
-        tenant_id = os.environ.get("ENTRA_TENANT_ID")
-        audience = os.environ.get("ENTRA_API_AUDIENCE")
+        tenant_id = settings.ENTRA_TENANT_ID
+        audience = settings.ENTRA_API_AUDIENCE
 
         if not tenant_id:
             raise ValueError(

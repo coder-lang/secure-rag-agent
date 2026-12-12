@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.authentication.current_user import (
@@ -38,9 +39,10 @@ async def manage_permissions(
     request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    service = request.app.state.permission_management_service
+    service = request.app.state.runtime_services
 
-    return service.create_permission(
-        actor_id=user.entra_object_id,
-        permission_data=payload.model_dump(),
+    return await run_in_threadpool(
+        service.create_permission,
+        user.entra_object_id,
+        payload.model_dump(),
     )

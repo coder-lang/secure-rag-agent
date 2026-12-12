@@ -14,7 +14,9 @@ class EmbeddingGenerator:
         self.client = AzureOpenAI(
             api_key=settings.AZURE_OPENAI_API_KEY,
             azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
-            api_version=settings.AZURE_OPENAI_API_VERSION
+            api_version=settings.AZURE_OPENAI_API_VERSION,
+            timeout=60.0,
+            max_retries=2,
         )
 
         self.deployment_name = deployment_name

@@ -38,3 +38,9 @@ class Chunk(BaseModel):
     )
 
     status: str = "active"
+
+    classification: str = "restricted"
+
+    classification_status: str = "verified"
+
+    information_ids: list[str] = Field(default_factory=list)

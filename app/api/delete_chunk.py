@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 
 from app.authentication.current_user import (
     AuthenticatedUser,
@@ -16,9 +17,8 @@ async def delete_chunk(
     request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    service = request.app.state.chunk_deletion_service
+    service = request.app.state.runtime_services
 
-    return service.delete(
-        user_id=user.entra_object_id,
-        chunk_id=chunk_id,
+    return await run_in_threadpool(
+        service.delete_chunk, user.entra_object_id, chunk_id
     )

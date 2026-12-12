@@ -1,10 +1,17 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import text
 
 from app.models.user import User
 from app.models.role import Role
-from app.models.permission import Permission
+from app.models.permission import (
+    Permission,
+    PermissionAction,
+    PermissionEffect,
+    PrincipalType,
+    ResourceType,
+)
 
 from app.authorization.role_checker import RoleChecker
 from app.authorization.permission_filter import PermissionFilter
@@ -249,3 +256,114 @@ class AuthorizationService:
                 verified.append(chunk)
 
             return verified
+
+    def authorize_action(
+        self,
+        user_id: UUID,
+        action: PermissionAction,
+        resource_type: ResourceType,
+        resource_id: str,
+        classification: str | None = None,
+    ) -> bool:
+        """Evaluate an explicit permission, with deny overriding allow."""
+        with self.session_factory() as db:
+            user = self._load_user(db, user_id)
+            roles = self.role_checker.get_active_roles(
+                user, self._load_roles(db, user_id)
+            )
+            role_ids = {str(role.role_id) for role in roles}
+            now = datetime.now(timezone.utc)
+            applicable = []
+            for permission in self._load_permissions(db):
+                if permission.action != action:
+                    continue
+                if permission.resource_type != resource_type:
+                    continue
+                if permission.resource_id != resource_id and not (
+                    permission.resource_id == "*"
+                    and action in {
+                        PermissionAction.UPLOAD,
+                        PermissionAction.MANAGE_PERMISSIONS,
+                    }
+                ):
+                    continue
+                if permission.expires_at and permission.expires_at <= now:
+                    continue
+                if permission.department and permission.department != user.department:
+                    continue
+                if permission.classification is not None and permission.classification != classification:
+                    continue
+                principal_match = (
+                    permission.principal_id == str(user_id)
+                    if permission.principal_type == PrincipalType.USER
+                    else permission.principal_id in role_ids
+                )
+                if principal_match:
+                    applicable.append(permission)
+
+            if any(rule.effect == PermissionEffect.DENY for rule in applicable):
+                return False
+            return any(rule.effect == PermissionEffect.ALLOW for rule in applicable)
+
+    def require_action(
+        self,
+        user_id: UUID,
+        action: PermissionAction,
+        resource_type: ResourceType,
+        resource_id: str,
+        classification: str | None = None,
+    ) -> None:
+        if not self.authorize_action(
+            user_id, action, resource_type, resource_id, classification
+        ):
+            raise PermissionError("Action is not authorized")
+
+    def has_explicit_deny(
+        self,
+        user_id: UUID,
+        action: PermissionAction,
+        resource_type: ResourceType,
+        resource_id: str,
+        classification: str | None = None,
+    ) -> bool:
+        """Check a child resource for a deny that narrows parent access."""
+        with self.session_factory() as db:
+            user = self._load_user(db, user_id)
+            roles = self.role_checker.get_active_roles(
+                user, self._load_roles(db, user_id)
+            )
+            role_ids = {str(role.role_id) for role in roles}
+            now = datetime.now(timezone.utc)
+            for permission in self._load_permissions(db):
+                if permission.effect != PermissionEffect.DENY:
+                    continue
+                if permission.action != action or permission.resource_type != resource_type:
+                    continue
+                if permission.resource_id != resource_id:
+                    continue
+                if permission.expires_at and permission.expires_at <= now:
+                    continue
+                if permission.department and permission.department != user.department:
+                    continue
+                if permission.classification is not None and permission.classification != classification:
+                    continue
+                principal_match = (
+                    permission.principal_id == str(user_id)
+                    if permission.principal_type == PrincipalType.USER
+                    else permission.principal_id in role_ids
+                )
+                if principal_match:
+                    return True
+            return False
+
+    def can_read_document(self, user_id: UUID, document_id: UUID) -> bool:
+        try:
+            return self.authorize_action(
+                user_id,
+                PermissionAction.READ,
+                ResourceType.DOCUMENT,
+                str(document_id),
+                classification="restricted",
+            )
+        except PermissionError:
+            return False

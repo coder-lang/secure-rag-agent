@@ -24,4 +24,6 @@ class Document(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc)
     )
 
+    classification: str = "restricted"
+
     status: str = "pending"

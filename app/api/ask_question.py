@@ -35,11 +35,13 @@ async def ask_question(
     user: AuthenticatedUser = Depends(get_current_user)
 ):
 
-    service = request.app.state.secure_rag_service
-
-    return await service.answer(
-        user_id=user.entra_object_id,
-        question=payload.question,
-        conversation_id=payload.conversation_id,
-        top_k=payload.top_k
-    )
+    service, db = request.app.state.runtime_services.create_rag_service()
+    try:
+        return await service.answer(
+            user_id=user.entra_object_id,
+            question=payload.question,
+            conversation_id=payload.conversation_id,
+            top_k=payload.top_k,
+        )
+    finally:
+        db.close()

@@ -7,6 +7,7 @@ from fastapi.security import (
     HTTPBearer,
 )
 
+from app.config import settings
 from app.authentication.entra_auth import (
     EntraAuth,
     get_entra_auth,
@@ -50,18 +51,7 @@ def get_current_user(
         # This API currently accepts delegated user tokens only.
         scopes = claims.get("scp", "").split()
 
-        import os
-
-        required_scope = os.environ.get(
-            "ENTRA_REQUIRED_SCOPE"
-        )
-
-        if not required_scope:
-            raise RuntimeError(
-                "ENTRA_REQUIRED_SCOPE is not configured"
-            )
-
-        if required_scope not in scopes:
+        if settings.ENTRA_REQUIRED_SCOPE not in scopes:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Required API scope is missing",

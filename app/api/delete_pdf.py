@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 
 from app.authentication.current_user import (
     AuthenticatedUser,
@@ -16,9 +17,8 @@ async def delete_pdf(
     request: Request,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    service = request.app.state.document_deletion_service
+    service = request.app.state.runtime_services
 
-    return service.delete(
-        user_id=user.entra_object_id,
-        document_id=document_id,
+    return await run_in_threadpool(
+        service.delete, user.entra_object_id, document_id
     )

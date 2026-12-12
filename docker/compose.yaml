@@ -33,6 +33,9 @@ services:
     volumes:
       - chroma_data:/data
 
+    expose:
+      - "8000"
+
     networks:
       - rag_network
 
@@ -41,6 +44,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      target: runtime
 
     image: secure-rag-chatbot:v1
 
@@ -58,9 +62,9 @@ services:
 
     environment:
       APP_NAME: Secure RAG Chatbot
-      APP_ENV: development
+      APP_ENV: production
 
-      DATABASE_URL: postgresql+psycopg://rag_user:${POSTGRES_PASSWORD}@postgres:5432/rag_db
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
 
       CHROMA_HOST: chromadb
       CHROMA_PORT: "8000"
@@ -76,8 +80,17 @@ services:
       ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:?ENTRA_TENANT_ID is required}
       ENTRA_API_AUDIENCE: ${ENTRA_API_AUDIENCE:?ENTRA_API_AUDIENCE is required}
       ENTRA_REQUIRED_SCOPE: ${ENTRA_REQUIRED_SCOPE:-access_as_user}
+      ENABLE_NEMO_GUARDRAILS: ${ENABLE_NEMO_GUARDRAILS:-false}
 
       OTEL_SERVICE_NAME: secure-rag-chatbot
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_TRACES_CONSOLE: ${OTEL_TRACES_CONSOLE:-false}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+      PDF_STORAGE_PATH: /app/data/pdfs
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-2000}
 
     volumes:
       - ../data/pdfs:/app/data/pdfs
