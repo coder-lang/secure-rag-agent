@@ -1,0 +1,4 @@
+import core
+
+flow main
+    activate llm continuation

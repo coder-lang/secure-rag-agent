@@ -1,0 +1,56 @@
+from openai import AzureOpenAI
+
+from app.config import settings
+
+
+class EmbeddingGenerator:
+
+    def __init__(
+        self,
+        deployment_name: str,
+        dimensions: int | None = None
+    ):
+
+        self.client = AzureOpenAI(
+            api_key=settings.AZURE_OPENAI_API_KEY,
+            azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
+            api_version=settings.AZURE_OPENAI_API_VERSION
+        )
+
+        self.deployment_name = deployment_name
+        self.dimensions = dimensions
+
+    def generate(
+        self,
+        texts: list[str]
+    ) -> list[list[float]]:
+
+        if not texts:
+            return []
+
+        if any(not text.strip() for text in texts):
+            raise ValueError(
+                "Embedding input contains empty text"
+            )
+
+        parameters = {
+            "model": self.deployment_name,
+            "input": texts
+        }
+
+        if self.dimensions is not None:
+            parameters["dimensions"] = self.dimensions
+
+        response = self.client.embeddings.create(
+            **parameters
+        )
+
+        ordered = sorted(
+            response.data,
+            key=lambda item: item.index
+        )
+
+        return [
+            item.embedding
+            for item in ordered
+        ]

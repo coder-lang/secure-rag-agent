@@ -1,0 +1,42 @@
+# FastAPI
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+email-validator
+
+# Azure OpenAI
+openai
+
+# PostgreSQL
+sqlalchemy
+psycopg[binary]
+
+# ChromaDB HTTP Client
+chromadb-client
+
+# PDF Processing
+PyMuPDF
+docling
+
+# Chunking
+tiktoken
+
+# NVIDIA Guardrails
+nemoguardrails
+
+# Observability
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-http
+langfuse
+
+# Evaluation
+ragas
+
+# Authentication
+PyJWT[crypto]
+
+# Utilities
+python-dotenv
+httpx
