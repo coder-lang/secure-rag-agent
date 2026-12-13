@@ -35,6 +35,13 @@ class Settings:
     ENTRA_TENANT_ID = os.getenv("ENTRA_TENANT_ID")
     ENTRA_API_AUDIENCE = os.getenv("ENTRA_API_AUDIENCE")
     ENTRA_REQUIRED_SCOPE = os.getenv("ENTRA_REQUIRED_SCOPE", "access_as_user")
+    AUTH_PROVIDER = os.getenv("AUTH_PROVIDER", "custom").lower()
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
+    JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+    ACCESS_TOKEN_EXPIRE_MINUTES = _int_env("ACCESS_TOKEN_EXPIRE_MINUTES", 15)
+    REFRESH_TOKEN_EXPIRE_DAYS = _int_env("REFRESH_TOKEN_EXPIRE_DAYS", 7)
+    INITIAL_ADMIN_USERNAME = os.getenv("INITIAL_ADMIN_USERNAME", "")
+    INITIAL_ADMIN_PASSWORD = os.getenv("INITIAL_ADMIN_PASSWORD", "")
     ENABLE_NEMO_GUARDRAILS = os.getenv(
         "ENABLE_NEMO_GUARDRAILS", "false"
     ).lower() == "true"
@@ -52,6 +59,8 @@ class Settings:
     MAX_PDF_PAGES = _int_env("MAX_PDF_PAGES", 2000)
 
     def validate(self) -> None:
+        if self.AUTH_PROVIDER not in {"entra", "custom"}:
+            raise ValueError("AUTH_PROVIDER must be 'entra' or 'custom'")
         required = {
             "DATABASE_URL": self.DATABASE_URL,
             "AZURE_OPENAI_API_KEY": self.AZURE_OPENAI_API_KEY,
@@ -59,9 +68,14 @@ class Settings:
             "AZURE_OPENAI_API_VERSION": self.AZURE_OPENAI_API_VERSION,
             "AZURE_OPENAI_DEPLOYMENT": self.AZURE_OPENAI_DEPLOYMENT,
             "AZURE_OPENAI_EMBEDDING_DEPLOYMENT": self.AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
-            "ENTRA_TENANT_ID": self.ENTRA_TENANT_ID,
-            "ENTRA_API_AUDIENCE": self.ENTRA_API_AUDIENCE,
         }
+        if self.AUTH_PROVIDER == "entra":
+            required.update({
+                "ENTRA_TENANT_ID": self.ENTRA_TENANT_ID,
+                "ENTRA_API_AUDIENCE": self.ENTRA_API_AUDIENCE,
+            })
+        else:
+            required["JWT_SECRET_KEY"] = self.JWT_SECRET_KEY
         missing = [name for name, value in required.items() if not value]
         if missing:
             raise ValueError("Missing required environment variables: " + ", ".join(missing))
@@ -72,6 +86,13 @@ class Settings:
 
         if bool(self.LANGFUSE_PUBLIC_KEY) != bool(self.LANGFUSE_SECRET_KEY):
             raise ValueError("Set both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or neither")
+
+        if self.AUTH_PROVIDER == "custom":
+            if self.JWT_ALGORITHM != "HS256":
+                raise ValueError("JWT_ALGORITHM must be HS256")
+            if (len(self.JWT_SECRET_KEY.encode("utf-8")) < 32
+                    or len(set(self.JWT_SECRET_KEY)) < 12):
+                raise ValueError("JWT_SECRET_KEY must be a high-entropy value of at least 32 bytes")
 
 
 settings = Settings()

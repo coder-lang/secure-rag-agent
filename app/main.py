@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -14,6 +15,7 @@ from app.api import (
     list_documents,
     manage_permissions,
     ask_question,
+    auth as auth_api,
 )
 
 from app.config import settings
@@ -45,7 +47,9 @@ async def lifespan(_app: FastAPI):
                 'users', 'roles', 'user_roles', 'documents',
                 'document_versions', 'pages', 'chunks', 'indexing_jobs',
                 'permissions', 'audit_events', 'conversations',
-                'conversation_messages'
+                'conversation_messages', 'auth_identities',
+                'custom_credentials', 'refresh_tokens',
+                'revoked_access_tokens', 'auth_login_attempts'
             ]) AS required(name)
             WHERE to_regclass('public.' || required.name) IS NULL
         """)).scalars().all()
@@ -53,6 +57,19 @@ async def lifespan(_app: FastAPI):
             raise RuntimeError(
                 "Database schema is incomplete; initialize it before startup"
             )
+        if connection.execute(text("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='custom_credentials'
+              AND column_name='username_normalized'
+        """)).scalar_one_or_none() is None:
+            raise RuntimeError("Database migrations are pending; initialize before startup")
+
+    if settings.AUTH_PROVIDER == "custom":
+        from app.authentication.custom_auth import get_custom_auth
+
+        get_custom_auth().ensure_initial_admin(
+            settings.INITIAL_ADMIN_USERNAME, settings.INITIAL_ADMIN_PASSWORD
+        )
 
     chroma = ChromaClient()
     if not chroma.check_connection():
@@ -60,7 +77,9 @@ async def lifespan(_app: FastAPI):
 
     user_resolver = UserResolver(
         SessionLocal,
-        UUID(settings.ENTRA_TENANT_ID),
+        UUID(settings.ENTRA_TENANT_ID)
+        if settings.AUTH_PROVIDER == "entra" and settings.ENTRA_TENANT_ID
+        else UUID(int=0),
     )
     authorization = AuthorizationService(SessionLocal)
     container = ServiceContainer(ServiceDependencies(
@@ -88,6 +107,16 @@ app = FastAPI(
     description="Secure RAG Chatbot API",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_request, exc: RequestValidationError):
+    # Omit the submitted values so passwords and tokens are never echoed back.
+    errors = [
+        {"type": error["type"], "loc": error["loc"], "msg": error["msg"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.exception_handler(PermissionError)
@@ -157,3 +186,5 @@ app.include_router(
     ask_question.router,
     prefix="/api/v1",
 )
+
+app.include_router(auth_api.router, prefix="/api/v1")

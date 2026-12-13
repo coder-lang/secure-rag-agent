@@ -81,7 +81,7 @@ class VectorWriter:
                     "classification",
                     "restricted"
                 ),
-                "status": "staging"
+                "status": chunk.get("status", "staging")
             })
 
         self.collection.upsert(

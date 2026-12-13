@@ -3,9 +3,9 @@
 ## Intended topology
 
 ```text
-Entra ID client
+Client (username/password or Entra ID)
       |
-      | bearer token (delegated API scope)
+      | bearer token (JWT)
       v
 FastAPI container --- PostgreSQL (authoritative identity, metadata, and ACLs)
       |                         |
@@ -24,14 +24,20 @@ Compose keeps PostgreSQL and ChromaDB on an internal bridge network. Only the AP
 - ChromaDB and PostgreSQL are private service-network dependencies, not public endpoints.
 - Uploaded PDFs and telemetry may contain sensitive data. Protect the host disk, backups, logs, and observability destinations accordingly.
 - A PDF suffix and header check is only an initial filter. Keep parser libraries patched and enforce upload limits at the reverse proxy and application layers.
+- `AUTH_PROVIDER` selects exactly one token validator per request. Provider failures are never a reason to try another validator. Entra accepts only its configured RS256 issuer/audience/tenant/scope tokens; custom accepts only application-issued HS256 access tokens with its own issuer, audience, type, and purpose claims.
+- Provider identities map through `auth_identities` to one canonical `users.user_id`. Matching names or email addresses never link identities. Linking requires an operator to verify the Entra object ID and run an explicit linking utility.
 
 ## Persistence model
 
 `database/schema.sql` creates repository-backed JSONB tables and relational keys with idempotent create statements. `scripts/initialize_database.py` executes that schema. `scripts/create_collections.py` creates the configured Chroma collection if it does not exist. Collection creation is non-destructive; do not use any collection deletion utility against production data.
 
+Username/password accounts live in `custom_credentials` (login name and Argon2id hash). The API bootstraps the first `admin` at startup under an advisory lock, and grants it `UPLOAD` only.
+
 `scripts/provision_user.py` registers an Entra identity after the schema exists. It grants no global capabilities by default. Add `--allow-upload` only for a user who may upload documents, and `--global-permission-manager` only for a trusted ACL administrator. Roles must already exist; role creation is intentionally an administrative operation.
 
 The schema initializer is an initial-install utility, not a migration framework. Back up the database before any future schema change. Preserve all three data stores together: PostgreSQL, ChromaDB, and `data/pdfs`. Test restoration in an isolated environment. Avoid `docker compose down -v`, which removes the named volumes.
+
+Migrations in `database/migrations/` are tracked in `schema_migrations` and applied by `scripts/initialize_database.py` after the base schema. `0002_hybrid_auth.sql` adds the identity tables. `0003_username_auth.sql` renames `custom_credentials.email_normalized` to `username_normalized`; it keeps all rows. The `account_tokens` and `auth_action_limits` tables from the former email flow are no longer read or written and are left in place.
 
 ## Environment and secrets
 
@@ -42,6 +48,10 @@ Configure these Azure-side values before serving traffic:
 - Azure OpenAI resource endpoint, API version, chat deployment, embedding deployment, and key (prefer managed identity if the SDK integration is later upgraded to support it).
 - Entra tenant ID, API audience, and delegated scope. Ensure the client requests a v2 access token for this API and that its `scp` claim includes the configured scope.
 - Outbound VM network access to Entra JWKS, Azure OpenAI, and any configured telemetry service.
+
+For `AUTH_PROVIDER=custom` (default), set a random `JWT_SECRET_KEY` of at least 32 bytes, keep `JWT_ALGORITHM=HS256`, and set `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` for the first start. No mail server is involved. Access tokens last 15 minutes by default; opaque refresh tokens are rotated and stored only as hashes. A password change or admin reset revokes refresh tokens, but access tokens already issued to other sessions remain valid until they expire. Deactivation takes effect immediately.
+
+Account roles are shared across providers. `admin` or `user_admin` is required to create users, reset passwords, activate or deactivate accounts, and assign roles; treat both as fully trusted. Administrators cannot deactivate themselves or drop their own admin role. New users receive no roles and no permissions, except `UPLOAD` when created with `allow_upload`.
 
 ## Manual deployment sequence
 
@@ -61,29 +71,20 @@ Run commands from the repository root on the VM. These are instructions for the 
    docker compose --env-file .env -f docker/compose.yaml run --rm rag-api python scripts/initialize_database.py
    docker compose --env-file .env -f docker/compose.yaml run --rm rag-api python scripts/create_collections.py
    ```
-4. Provision each user using the CLI described above. Configure explicit `UPLOAD` permission only where needed. The uploader receives document-scoped read/update/delete/permission-management rights for documents they create. Do not add a default administrator or broad allow rule.
+4. Start `rag-api`, which creates the initial administrator, then create users through the admin API (Entra: use the provisioning CLI). Grant `UPLOAD` only where needed. The uploader receives document-scoped read/update/delete/permission-management rights for documents they create. Do not add broad allow rules.
 5. The application checks PostgreSQL schema, Chroma connectivity, and collection presence before serving. PDF extraction/embedding currently runs synchronously within the request, so set the reverse proxy timeout and VM capacity appropriately; a durable queue/worker is recommended before high-volume use.
 6. Monitor health, resource usage, database/Chroma backups, token costs, and telemetry export failures.
 
-## Deployment readiness check (2026-12-12)
+## Deployment readiness check (2026-12-13)
 
-The local deployment artifacts currently pass `docker compose ... config --quiet`,
-the `rag-api` image build, and the isolated unit suite (9 tests). These checks do
-not start services or verify connectivity to Azure, PostgreSQL, or ChromaDB.
-
-Deployment is still blocked by placeholder Azure/Entra settings in the local
-`.env`: replace `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`,
-`AZURE_OPENAI_EMBEDDING_DEPLOYMENT`, `ENTRA_TENANT_ID`, and
-`ENTRA_API_AUDIENCE` with values for the target environment. No `secure-rag`
-containers were running during this check. After configuring those values, run
-the manual deployment sequence and verify startup and authorization against
-disposable PostgreSQL/ChromaDB instances before exposing the API.
+The unit and PostgreSQL integration tests pass (36). A local end-to-end run against disposable PostgreSQL and ChromaDB, with a stub in place of Azure OpenAI, covered login, upload, retrieval with citations, and permission isolation between users. Real Azure OpenAI calls and Entra sign-in were not exercised.
 
 ## Remaining production hardening
 
 The service routes are now composed at startup and use the runtime service layer. These items still need attention before treating the project as production-grade:
 
-- `scripts/provision_user.py` supports user registration and explicit bootstrap capabilities, but role authoring and ongoing administration remain operator-managed. The SQL schema is an initial schema, not a versioned migration framework.
+- There is no API to create roles or list users, or to grant `UPLOAD` to an existing user; these remain operator-managed. Migrations are forward-only.
+- Login throttling is keyed by username and client address. Behind a reverse proxy all clients share one address unless forwarded headers are configured; add proxy-level rate limiting.
 - Uploads are synchronously indexed. Cross-store cleanup is best-effort if ChromaDB is unavailable during a compensating delete; PostgreSQL authorization state remains fail-closed, but orphaned vectors may need maintenance.
 - Information-level permissions are rejected until the project has an information catalog/classification workflow. Current ingested chunks receive the conservative `restricted` label and uploader-scoped ACLs.
 - The Langfuse client wrapper is optional but is not connected to request/LLM spans. OpenTelemetry export works only when an OTLP endpoint is configured; prompt/content capture policy still requires review.

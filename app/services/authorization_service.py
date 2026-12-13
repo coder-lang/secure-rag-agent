@@ -207,7 +207,7 @@ class AuthorizationService:
         Recheck source permissions against PostgreSQL.
         """
 
-        with self.session_factory() as db:
+        with self.session_factory.begin() as db:
 
             authorized = self._authorized_ids(
                 db,
@@ -219,7 +219,11 @@ class AuthorizationService:
                 for chunk_id in source_chunk_ids
             }
 
-            return requested.issubset(authorized)
+            allowed = requested.issubset(authorized)
+            self._record_access_check(db, user_id, PermissionAction.READ.value,
+                                      ResourceType.CHUNK.value,
+                                      ",".join(sorted(requested)), allowed)
+            return allowed
 
     def verify_retrieved_chunks(
         self,
@@ -233,7 +237,8 @@ class AuthorizationService:
         if not chunks:
             return []
 
-        with self.session_factory() as db:
+        unauthorized = None
+        with self.session_factory.begin() as db:
 
             authorized = self._authorized_ids(
                 db,
@@ -249,13 +254,24 @@ class AuthorizationService:
                 )
 
                 if chunk_id not in authorized:
-                    raise PermissionError(
-                        "Retrieved content is not authorized"
+                    self._record_access_check(
+                        db, user_id, PermissionAction.READ.value,
+                        ResourceType.CHUNK.value, chunk_id, False,
                     )
+                    unauthorized = chunk_id
+                    break
 
                 verified.append(chunk)
 
-            return verified
+            if unauthorized is None:
+                self._record_access_check(
+                    db, user_id, PermissionAction.READ.value,
+                    ResourceType.CHUNK.value,
+                    ",".join(str(chunk.get("chunk_id", "")) for chunk in chunks), True,
+                )
+        if unauthorized is not None:
+            raise PermissionError("Retrieved content is not authorized")
+        return verified
 
     def authorize_action(
         self,
@@ -266,7 +282,7 @@ class AuthorizationService:
         classification: str | None = None,
     ) -> bool:
         """Evaluate an explicit permission, with deny overriding allow."""
-        with self.session_factory() as db:
+        with self.session_factory.begin() as db:
             user = self._load_user(db, user_id)
             roles = self.role_checker.get_active_roles(
                 user, self._load_roles(db, user_id)
@@ -301,9 +317,35 @@ class AuthorizationService:
                 if principal_match:
                     applicable.append(permission)
 
-            if any(rule.effect == PermissionEffect.DENY for rule in applicable):
-                return False
-            return any(rule.effect == PermissionEffect.ALLOW for rule in applicable)
+            allowed = (
+                False if any(rule.effect == PermissionEffect.DENY for rule in applicable)
+                else any(rule.effect == PermissionEffect.ALLOW for rule in applicable)
+            )
+            self._record_access_check(db, user_id, action.value,
+                                      resource_type.value, resource_id, allowed)
+            return allowed
+
+    @staticmethod
+    def _record_access_check(db, user_id: UUID, action: str,
+                             resource_type: str, resource_id: str,
+                             allowed: bool) -> None:
+        from uuid import uuid4
+        import json
+
+        event_id, request_id = uuid4(), uuid4()
+        payload = {
+            "event_id": str(event_id), "request_id": str(request_id),
+            "action": "authorization_check",
+            "permission_action": action, "resource_type": resource_type,
+            "resource_id": resource_id,
+            "outcome": "allowed" if allowed else "denied",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+        }
+        db.execute(text("""
+            INSERT INTO audit_events(event_id,request_id,actor_user_id,payload)
+            VALUES(:event,:request,:user,CAST(:payload AS JSONB))
+        """), {"event": event_id, "request": request_id, "user": user_id,
+                "payload": json.dumps(payload)})
 
     def require_action(
         self,

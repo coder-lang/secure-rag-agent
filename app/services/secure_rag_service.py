@@ -78,7 +78,7 @@ class SecureRAGService:
         """
         Execute one secure conversational RAG request.
 
-        user_id is the verified Entra object ID supplied
+        user_id is the canonical internal user ID supplied
         by the authentication layer.
         """
 
@@ -93,7 +93,7 @@ class SecureRAGService:
         # ------------------------------------------
 
         app_user = await run_in_threadpool(
-            self.user_resolver.resolve,
+            self.user_resolver.resolve_internal,
             user_id,
         )
 

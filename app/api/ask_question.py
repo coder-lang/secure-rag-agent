@@ -38,7 +38,7 @@ async def ask_question(
     service, db = request.app.state.runtime_services.create_rag_service()
     try:
         return await service.answer(
-            user_id=user.entra_object_id,
+            user_id=user.user_id,
             question=payload.question,
             conversation_id=payload.conversation_id,
             top_k=payload.top_k,

@@ -58,8 +58,8 @@ class RuntimeServices:
         service, db = self.container.create_rag_service()
         return service, db
 
-    def _internal_user_id(self, entra_id: UUID) -> UUID:
-        user = self.user_resolver.resolve(entra_id)
+    def _internal_user_id(self, user_id: UUID) -> UUID:
+        user = self.user_resolver.resolve_internal(user_id)
         if user is None:
             raise PermissionError("User account is not authorized")
         return user.user_id
@@ -150,6 +150,9 @@ class RuntimeServices:
                     "embedding": embedding,
                     "embedding_schema_id": chunk.embedding_schema_id,
                     "classification": chunk.classification,
+                    # Retrieval requires "active". Visibility is still decided by
+                    # PostgreSQL, which authorizes nothing until it commits.
+                    "status": "active",
                 }
                 for chunk, embedding in zip(batch, embeddings)
             ])

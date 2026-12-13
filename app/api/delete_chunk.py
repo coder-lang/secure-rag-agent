@@ -20,5 +20,5 @@ async def delete_chunk(
     service = request.app.state.runtime_services
 
     return await run_in_threadpool(
-        service.delete_chunk, user.entra_object_id, chunk_id
+        service.delete_chunk, user.user_id, chunk_id
     )

@@ -15,6 +15,7 @@ class DatabaseInitializer:
             / "database"
             / "schema.sql"
         )
+        self.migrations_path = self.schema_path.parent / "migrations"
 
     def initialize(self) -> None:
 
@@ -42,6 +43,25 @@ class DatabaseInitializer:
 
             try:
                 cursor.execute(schema_sql)
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version TEXT PRIMARY KEY,
+                        applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                if self.migrations_path.exists():
+                    for migration in sorted(self.migrations_path.glob("*.sql")):
+                        cursor.execute(
+                            "SELECT 1 FROM schema_migrations WHERE version=%s",
+                            (migration.name,),
+                        )
+                        if cursor.fetchone() is not None:
+                            continue
+                        cursor.execute(migration.read_text(encoding="utf-8"))
+                        cursor.execute(
+                            "INSERT INTO schema_migrations(version) VALUES (%s)",
+                            (migration.name,),
+                        )
                 raw_connection.commit()
 
             finally:

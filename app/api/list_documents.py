@@ -17,7 +17,7 @@ async def list_documents(
     service = request.app.state.runtime_services
 
     documents = await run_in_threadpool(
-        service.list_authorized, user.entra_object_id
+        service.list_authorized, user.user_id
     )
 
     return {

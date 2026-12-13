@@ -1,7 +1,7 @@
 """Provision an Entra identity without creating a default administrator."""
 
 import argparse
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
@@ -44,6 +44,15 @@ def provision(args: argparse.Namespace) -> UUID:
                 "tenant": tenant_id,
                 "payload": user.model_dump_json(),
             },
+        )
+        db.execute(
+            text("""
+                INSERT INTO auth_identities(identity_id, provider, subject, user_id)
+                VALUES (:identity, 'entra', :subject, :user)
+                ON CONFLICT (provider, subject) DO NOTHING
+            """),
+            {"identity": uuid4(),
+             "subject": f"{tenant_id}:{object_id}", "user": user.user_id},
         )
 
         for role_id in role_ids:
@@ -96,7 +105,7 @@ def main() -> None:
     parser.add_argument("--entra-object-id", required=True)
     parser.add_argument("--entra-tenant-id", required=True)
     parser.add_argument("--username", required=True)
-    parser.add_argument("--email", required=True)
+    parser.add_argument("--email")
     parser.add_argument("--department")
     parser.add_argument("--role-id", action="append", default=[])
     parser.add_argument("--allow-upload", action="store_true")

@@ -47,7 +47,7 @@ async def update_pdf(
     service = request.app.state.runtime_services
 
     return await service.submit_update(
-        user_id=user.entra_object_id,
+        user_id=user.user_id,
         document_id=document_id,
         filename=file.filename,
         content=content,

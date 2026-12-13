@@ -15,6 +15,8 @@ from app.models.permission import (
     ResourceType,
 )
 from app.services.runtime_services import RuntimeServices
+from app.guardrails.retrieval_guardrail import RetrievalGuardrail
+from app.vector_db.vector_writer import VectorWriter
 
 
 def make_pdf(text: str | None = "Secure RAG test document") -> bytes:
@@ -134,3 +136,29 @@ def test_authorization_filter_requires_explicit_allow_and_honors_deny():
     assert authorizer.authorized_chunk_ids(
         user_id, [], [chunk], [allow, deny]
     ) == []
+
+
+def test_indexed_vectors_pass_the_retrieval_guardrail():
+    class _Collection:
+        def upsert(self, **kwargs):
+            self.saved = kwargs
+
+    class _Embeddings:
+        def generate(self, texts):
+            return [[1.0, 0.0] for _ in texts]
+
+    service = make_service()
+    collection = _Collection()
+    service.vector_writer = VectorWriter(collection)
+    service.embedding_generator = _Embeddings()
+    document_id, version_id = uuid4(), uuid4()
+    pages, chunks = service._prepare_index(make_pdf(), document_id, version_id)
+    service._index_vectors(document_id, version_id, pages, chunks)
+
+    chunk_id = collection.saved["ids"][0]
+    result = RetrievalGuardrail().validate(
+        chunks=[{"chunk_id": chunk_id, "text": collection.saved["documents"][0],
+                 "metadata": collection.saved["metadatas"][0]}],
+        authorized_chunk_ids={chunk_id},
+    )
+    assert result["allowed"] and result["chunks"]

@@ -37,7 +37,7 @@ async def upload_pdf(
     service = request.app.state.runtime_services
 
     return await service.upload(
-        user_id=user.entra_object_id,
+        user_id=user.user_id,
         filename=file.filename,
         content=content,
     )

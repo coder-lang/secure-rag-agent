@@ -20,5 +20,5 @@ async def delete_pdf(
     service = request.app.state.runtime_services
 
     return await run_in_threadpool(
-        service.delete, user.entra_object_id, document_id
+        service.delete, user.user_id, document_id
     )

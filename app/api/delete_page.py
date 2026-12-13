@@ -20,5 +20,5 @@ async def delete_page(
     service = request.app.state.runtime_services
 
     return await run_in_threadpool(
-        service.delete_page, user.entra_object_id, page_id
+        service.delete_page, user.user_id, page_id
     )

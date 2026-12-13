@@ -43,6 +43,6 @@ async def manage_permissions(
 
     return await run_in_threadpool(
         service.create_permission,
-        user.entra_object_id,
+        user.user_id,
         payload.model_dump(),
     )

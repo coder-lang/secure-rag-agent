@@ -11,16 +11,16 @@ class User(BaseModel):
         default_factory=uuid4
     )
 
-    entra_object_id: UUID
+    entra_object_id: UUID | None = None
 
-    entra_tenant_id: UUID
+    entra_tenant_id: UUID | None = None
 
     username: str = Field(
         min_length=1,
         max_length=100
     )
 
-    email: EmailStr
+    email: EmailStr | None = None
 
     department: str | None = None
 

@@ -203,7 +203,7 @@ class ServiceContainer:
             )
 
         required_user_methods = [
-            "resolve",
+            "resolve_internal",
         ]
 
         required_auth_methods = [
