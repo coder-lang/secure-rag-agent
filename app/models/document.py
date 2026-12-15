@@ -27,3 +27,6 @@ class Document(BaseModel):
     classification: str = "restricted"
 
     status: str = "pending"
+
+    # "folder" marks documents managed by the PDF folder synchronizer.
+    source: str = "upload"

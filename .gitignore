@@ -7,3 +7,8 @@ __pycache__/
 venv/
 *.db
 *.sqlite3
+
+# Uploaded documents from local runs
+data/pdfs/
+*.log
+*.pid

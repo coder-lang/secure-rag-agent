@@ -1,0 +1,9 @@
+# Local development only: lets an API running on the host (venv) reach the
+# databases. Both ports are bound to loopback. Do not use for deployment.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:55432:5432"
+  chromadb:
+    ports:
+      - "127.0.0.1:8001:8000"

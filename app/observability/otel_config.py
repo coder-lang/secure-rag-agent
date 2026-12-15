@@ -3,6 +3,7 @@ import os
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.util.re import parse_env_headers
 from opentelemetry.sdk.trace.export import (
     BatchSpanProcessor,
     ConsoleSpanExporter,
@@ -43,8 +44,16 @@ class OpenTelemetryConfig:
             endpoint = endpoint.rstrip("/")
             if not endpoint.endswith("/v1/traces"):
                 endpoint += "/v1/traces"
+            # "key=value,key2=value2"; values may be URL-encoded. The
+            # traces-specific variable takes precedence, as in the OTLP spec.
+            headers = parse_env_headers(
+                os.getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS")
+                or os.getenv("OTEL_EXPORTER_OTLP_HEADERS", ""),
+                liberal=True,
+            )
             exporter = OTLPSpanExporter(
-                endpoint=endpoint
+                endpoint=endpoint,
+                headers=headers or None,
             )
             provider.add_span_processor(
                 BatchSpanProcessor(exporter)

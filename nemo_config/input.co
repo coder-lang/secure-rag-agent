@@ -1,4 +1,10 @@
-import core
+# Runs before authorization lookups, retrieval and answer generation.
+define bot refuse to respond
+  "I'm sorry, I can't respond to that."
 
-flow main
-    activate llm continuation
+define flow secure input check
+  $response = execute self_check_input
+
+  if $response.is_blocked
+    bot refuse to respond
+    stop

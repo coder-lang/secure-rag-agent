@@ -2,6 +2,8 @@ from contextlib import contextmanager
 
 from opentelemetry import trace
 
+from app.observability.error_tracker import ErrorTracker
+
 
 class GuardrailTracer:
     """Traces guardrail checks without exposing sensitive text."""
@@ -18,7 +20,9 @@ class GuardrailTracer:
     ):
 
         with self.tracer.start_as_current_span(
-            "guardrail.check"
+            f"guardrail.{guardrail_name}",
+            record_exception=False,
+            set_status_on_exception=False,
         ) as span:
 
             span.set_attribute(
@@ -26,7 +30,12 @@ class GuardrailTracer:
                 guardrail_name
             )
 
-            yield span
+            try:
+                yield span
+            except Exception as exc:
+                # Type name only: messages can quote prompts or document text.
+                ErrorTracker.record_error(type(exc).__name__, "guardrail")
+                raise
 
     @staticmethod
     def record_decision(

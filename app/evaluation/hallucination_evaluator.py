@@ -20,15 +20,17 @@ class HallucinationEvaluator:
             context=context
         )
 
-        faithfulness_score = result["score"]
+        return self.from_faithfulness(result)
 
-        unsupported_risk = 1.0 - faithfulness_score
+    @staticmethod
+    def from_faithfulness(result: dict) -> dict:
+        """Derive hallucination from a result already computed, so the
+        judge is not called twice. Higher unsupported_risk is worse."""
+
+        faithfulness_score = result["score"]
 
         return {
             "faithfulness_score": faithfulness_score,
-            "unsupported_risk": round(
-                unsupported_risk,
-                4
-            ),
+            "unsupported_risk": round(1.0 - faithfulness_score, 4),
             "reason": result["reason"],
         }

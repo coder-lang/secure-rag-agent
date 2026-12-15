@@ -1,2 +1,7 @@
-# Output safety flows will be defined here.
-# A comment alone does not activate an output rail.
+# Runs on every generated answer before it is returned or saved.
+define flow secure output check
+  $response = execute self_check_output
+
+  if $response.is_blocked
+    bot refuse to respond
+    stop

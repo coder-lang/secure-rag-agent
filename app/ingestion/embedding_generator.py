@@ -1,6 +1,7 @@
 from openai import AzureOpenAI
 
 from app.config import settings
+from app.observability.llm_tracer import LLMTracer
 
 
 class EmbeddingGenerator:
@@ -21,6 +22,7 @@ class EmbeddingGenerator:
 
         self.deployment_name = deployment_name
         self.dimensions = dimensions
+        self.tracer = LLMTracer()
 
     def generate(
         self,
@@ -43,9 +45,20 @@ class EmbeddingGenerator:
         if self.dimensions is not None:
             parameters["dimensions"] = self.dimensions
 
-        response = self.client.embeddings.create(
-            **parameters
-        )
+        with self.tracer.trace_generation(
+            self.deployment_name,
+            name="llm.embedding",
+            observation_type="embedding",
+        ) as span:
+            span.set_attribute("rag.embedding_input_count", len(texts))
+            response = self.client.embeddings.create(
+                **parameters
+            )
+            usage = getattr(response, "usage", None)
+            if usage:
+                self.tracer.record_usage(
+                    span, usage.prompt_tokens, 0, usage.total_tokens
+                )
 
         ordered = sorted(
             response.data,

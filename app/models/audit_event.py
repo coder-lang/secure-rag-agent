@@ -12,6 +12,9 @@ class AuditAction(str, Enum):
 
     PAGE_DELETE = "page_delete"
     CHUNK_DELETE = "chunk_delete"
+    CHUNK_UPDATE = "chunk_update"
+    CHUNK_RESTORE = "chunk_restore"
+    CHUNK_REINDEX = "chunk_reindex"
 
     DOCUMENT_READ = "document_read"
     DOCUMENT_DOWNLOAD = "document_download"

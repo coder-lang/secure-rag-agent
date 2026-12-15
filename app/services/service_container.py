@@ -153,7 +153,7 @@ class ServiceContainer:
         if settings.ENABLE_NEMO_GUARDRAILS:
             from app.guardrails.nemo_client import NemoClient
 
-            self.nemo_client = NemoClient(config_path="nemo_config")
+            self.nemo_client = NemoClient()
         else:
             self.nemo_client = _BuiltinRails()
 

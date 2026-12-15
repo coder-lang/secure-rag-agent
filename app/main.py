@@ -1,7 +1,11 @@
+import asyncio
+import logging
+import os
 from contextlib import asynccontextmanager
 from uuid import UUID
 
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -12,6 +16,7 @@ from app.api import (
     delete_pdf,
     delete_page,
     delete_chunk,
+    manage_chunks,
     list_documents,
     manage_permissions,
     ask_question,
@@ -20,6 +25,54 @@ from app.api import (
 
 from app.config import settings
 from app.observability.otel_config import OpenTelemetryConfig
+
+
+logger = logging.getLogger("uvicorn.error")
+
+
+async def _sync_pdfs_forever(runtime) -> None:
+    """Keep the index in step with the PDF folder, without restarts.
+
+    Polls rather than using inotify, which does not reliably report changes
+    made on the host to a Docker bind mount.
+    """
+    from sqlalchemy import text as sql
+
+    from app.metadata_db.postgres_connection import SessionLocal
+
+    interval = float(os.getenv("PDF_SYNC_INTERVAL_SECONDS", "15"))
+    delete_missing = os.getenv("PDF_SYNC_DELETE_MISSING", "true").lower() == "true"
+
+    def owner() -> UUID | None:
+        with SessionLocal() as db:
+            return db.execute(sql(
+                "SELECT user_id FROM custom_credentials "
+                "WHERE username_normalized = :n"
+            ), {"n": (settings.INITIAL_ADMIN_USERNAME or "").strip().casefold()}
+            ).scalar_one_or_none()
+
+    last = None
+    while True:
+        try:
+            owner_id = await run_in_threadpool(owner)
+            if owner_id is None:
+                logger.warning("PDF sync idle: no initial admin account")
+            else:
+                result = await run_in_threadpool(
+                    lambda: runtime.sync_pdfs(owner_id, delete_missing=delete_missing)
+                )
+                # Log only when something happened.
+                if result != last and any(
+                    result.get(k) for k in ("indexed", "updated", "deleted",
+                                            "failed", "orphans_removed", "repaired")
+                ):
+                    logger.info("PDF sync: %s", result)
+                last = result
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("PDF sync pass failed: %s", type(exc).__name__)
+        await asyncio.sleep(interval)
 
 
 @asynccontextmanager
@@ -95,9 +148,21 @@ async def lifespan(_app: FastAPI):
     )
     _app.state.runtime_services = runtime
 
+    if not os.access(settings.PDF_STORAGE_PATH, os.W_OK | os.X_OK):
+        # Uploads fail with 403 until the folder is writable by the API user.
+        logger.error(
+            "PDF storage path is not writable by this process (uid %s); "
+            "see ARCHITECTURE.md, 'Rebuilding from scratch'", os.getuid(),
+        )
+    elif os.getenv("AUTO_INGEST_PDFS", "true").lower() == "true":
+        _app.state.sync_task = asyncio.create_task(_sync_pdfs_forever(runtime))
+
     try:
         yield
     finally:
+        task = getattr(_app.state, "sync_task", None)
+        if task:
+            task.cancel()
         engine.dispose()
 
 
@@ -169,6 +234,11 @@ app.include_router(
 
 app.include_router(
     delete_chunk.router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    manage_chunks.router,
     prefix="/api/v1",
 )
 

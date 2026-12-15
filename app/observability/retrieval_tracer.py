@@ -2,6 +2,8 @@ from contextlib import contextmanager
 
 from opentelemetry import trace
 
+from app.observability.error_tracker import ErrorTracker
+
 
 class RetrievalTracer:
     """Traces vector retrieval operations."""
@@ -19,7 +21,9 @@ class RetrievalTracer:
     ):
 
         with self.tracer.start_as_current_span(
-            "rag.vector_search"
+            "rag.vector_search",
+            record_exception=False,
+            set_status_on_exception=False,
         ) as span:
 
             span.set_attribute(
@@ -32,7 +36,12 @@ class RetrievalTracer:
                 top_k
             )
 
-            yield span
+            try:
+                yield span
+            except Exception as exc:
+                # Type name only: messages can quote prompts or document text.
+                ErrorTracker.record_error(type(exc).__name__, "vector_search")
+                raise
 
     @staticmethod
     def record_results(

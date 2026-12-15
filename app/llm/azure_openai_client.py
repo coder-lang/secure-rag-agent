@@ -1,6 +1,7 @@
 from openai import AzureOpenAI
 
 from app.config import settings
+from app.observability.llm_tracer import LLMTracer
 
 
 class AzureOpenAIClient:
@@ -39,6 +40,7 @@ class AzureOpenAIClient:
         self.deployment_name = (
             settings.AZURE_OPENAI_DEPLOYMENT
         )
+        self.tracer = LLMTracer()
 
     def generate_answer(
         self,
@@ -64,21 +66,29 @@ class AzureOpenAIClient:
                 "temperature must be between 0 and 2"
             )
 
-        response = self.client.chat.completions.create(
-            model=self.deployment_name,
-            messages=[
-                {
-                    "role": "system",
-                    "content": system_prompt
-                },
-                {
-                    "role": "user",
-                    "content": user_prompt
-                }
-            ],
-            temperature=temperature,
-            max_tokens=max_tokens
-        )
+        with self.tracer.trace_generation(self.deployment_name) as span:
+            response = self.client.chat.completions.create(
+                model=self.deployment_name,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": system_prompt
+                    },
+                    {
+                        "role": "user",
+                        "content": user_prompt
+                    }
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens
+            )
+            if response.usage:
+                self.tracer.record_usage(
+                    span,
+                    response.usage.prompt_tokens,
+                    response.usage.completion_tokens,
+                    response.usage.total_tokens,
+                )
 
         answer = response.choices[0].message.content
 
